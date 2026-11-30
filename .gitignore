@@ -31,14 +31,29 @@ out/
 backend/prisma/*.db
 backend/prisma/*.db-journal
 
-# Environment & Secrets (Keep .env.example tracked)
+# Environment, Secrets & Confidential Credentials (Keep .env.example tracked)
 .env
 .env.*
+*/.env
+*/.env.*
+*.local
 !.env.example
 !*/.env.example
 *.pem
 *.key
 *.cert
+*.crt
+*.p12
+*.pfx
+*.jks
+*.keystore
+*service-account*.json
+*credentials*.json
+.secrets/
+secrets/
+vercel.env*
+backend/uploads/*
+!backend/uploads/.gitkeep
 
 # Logs
 logs/
