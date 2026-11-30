@@ -37,6 +37,7 @@ export async function createMember(
     documentNote?: string;
     position?: string;
     address?: string;
+    isPlatformAdmin?: boolean;
     joinedAt?: Date;
   }
 ) {
@@ -47,6 +48,7 @@ export async function createMember(
       fullName: options.fullName,
       passwordHash,
       address: 'Alamat uji',
+      ...(options.isPlatformAdmin !== undefined ? { isPlatformAdmin: options.isPlatformAdmin } : {}),
       primaryOrgId: orgId
     }
   });

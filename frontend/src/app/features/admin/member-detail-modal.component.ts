@@ -30,6 +30,7 @@ export interface MemberDirectoryRow {
   status: VerificationStatus;
   joinedAt: string;
   address?: string;
+  isPlatformAdmin?: boolean;
   isLocalOnly: boolean;
 }
 
@@ -37,6 +38,21 @@ export interface MemberDirectoryRow {
   selector: 'app-member-detail-modal',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink, AlertComponent, CustomSelectComponent, StatusBadgeComponent],
+  styles: [`
+    .role-locked-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      min-height: 44px;
+      padding: 0.5rem 0.85rem;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      background: var(--color-paper-2, #f7f6f2);
+      color: var(--color-ink, #111111);
+      font-size: 0.9rem;
+    }
+  `],
   template: `
     <div *ngIf="member" class="modal-backdrop" (click)="onBackdropClick($event)">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="member-edit-modal-title">
@@ -99,17 +115,28 @@ export interface MemberDirectoryRow {
             <div *ngIf="member.status === 'TERVERIFIKASI'" style="margin-top:1rem">
               <div class="field">
                 <label class="label" for="edit-member-role">Peran di organisasi</label>
-                <app-select
-                  id="edit-member-role"
-                  name="role"
-                  [options]="roleOptions"
-                  [invalid]="roleError"
-                  [(ngModel)]="role"
-                  (ngModelChange)="roleError = false; localError = ''"
-                />
-                <p *ngIf="singleAdminAtRisk" class="hint" style="color:var(--color-rose-ink)">
-                  Proteksi pengurus tunggal: organisasi harus memiliki minimal satu Pengurus aktif.
-                </p>
+                <ng-container *ngIf="roleLockReason as lockReason; else editableModalRole">
+                  <div class="role-locked-box" id="edit-member-role" role="status">
+                    <span><strong>Pengurus</strong> (Terkunci)</span>
+                    <span class="badge badge-admin">{{ lockReason }}</span>
+                  </div>
+                  <p class="hint">
+                    Otoritas inti, akun sendiri, dan pengurus tunggal tidak dapat diturunkan menjadi anggota.
+                  </p>
+                </ng-container>
+                <ng-template #editableModalRole>
+                  <app-select
+                    id="edit-member-role"
+                    name="role"
+                    [options]="roleOptions"
+                    [invalid]="roleError"
+                    [(ngModel)]="role"
+                    (ngModelChange)="roleError = false; localError = ''"
+                  />
+                  <p *ngIf="singleAdminAtRisk" class="hint" style="color:var(--color-rose-ink)">
+                    Proteksi pengurus tunggal: organisasi harus memiliki minimal satu Pengurus aktif.
+                  </p>
+                </ng-template>
               </div>
 
               <div class="field">
@@ -163,6 +190,8 @@ export class MemberDetailModalComponent implements OnChanges, OnDestroy {
   @Input() member: MemberDirectoryRow | null = null;
   @Input() memberLoans: LoanTransaction[] = [];
   @Input() verifiedAdminCount = 0;
+  @Input() currentUserId = '';
+  @Input() actorIsPlatformAdmin = false;
   @Input() saving = false;
   @Input() serverError = '';
 
@@ -185,6 +214,17 @@ export class MemberDetailModalComponent implements OnChanges, OnDestroy {
 
   get errorText(): string {
     return this.localError || this.serverError;
+  }
+
+  get roleLockReason(): string | null {
+    if (!this.member || this.member.isLocalOnly || this.member.role !== 'ADMIN') return null;
+    if (this.member.isPlatformAdmin) return 'Otoritas inti';
+    if (this.currentUserId && this.member.userId === this.currentUserId) return 'Akun Anda';
+    if (/^(ketua|pengurus utama|pengurus pertama)\b/i.test((this.member.position || '').trim()) && !this.actorIsPlatformAdmin) {
+      return 'Otoritas inti';
+    }
+    if (this.verifiedAdminCount <= 1) return 'Pengurus tunggal';
+    return null;
   }
 
   get singleAdminAtRisk(): boolean {

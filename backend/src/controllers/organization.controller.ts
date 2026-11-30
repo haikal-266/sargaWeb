@@ -12,6 +12,7 @@ type StructureMemberView = {
   position: string;
   division: string | null;
   role: 'ADMIN' | 'ANGGOTA';
+  isPlatformAdmin: boolean;
   joinedAt: string;
 };
 
@@ -62,7 +63,7 @@ export const getOrganizationStructure = async (req: AuthRequest, res: Response):
 
     const memberships = await prisma.membership.findMany({
       where: { orgId, status: 'TERVERIFIKASI' },
-      include: { user: { select: { id: true, fullName: true, waNumber: true } } }
+      include: { user: { select: { id: true, fullName: true, waNumber: true, isPlatformAdmin: true } } }
     });
 
     const people: StructureMemberView[] = memberships.map((membership) => ({
@@ -73,6 +74,7 @@ export const getOrganizationStructure = async (req: AuthRequest, res: Response):
       position: membership.position,
       division: divisionFromPosition(membership.position),
       role: membership.role,
+      isPlatformAdmin: membership.user.isPlatformAdmin,
       joinedAt: membership.joinedAt.toISOString()
     }));
     people.sort(compareMembers);

@@ -19,6 +19,10 @@ export type AlertKind = 'success' | 'error' | 'warning' | 'info';
     </section>
   `,
   styles: [`
+    :host {
+      display: block;
+    }
+
     .alert {
       padding: 0.875rem 1rem;
       border: 1px solid;

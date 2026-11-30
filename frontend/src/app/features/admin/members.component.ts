@@ -128,6 +128,7 @@ export class MembersComponent implements OnDestroy {
         position: entry.position || 'Anggota',
         status: 'TERVERIFIKASI',
         joinedAt: entry.joinedAt || '',
+        isPlatformAdmin: !!entry.isPlatformAdmin,
         isLocalOnly: false
       }));
 

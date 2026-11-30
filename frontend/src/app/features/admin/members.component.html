@@ -135,6 +135,8 @@
   [member]="selectedMember"
   [memberLoans]="selectedMemberLoans"
   [verifiedAdminCount]="verifiedAdminCount"
+  [currentUserId]="authService.currentUser()?.id || ''"
+  [actorIsPlatformAdmin]="!!authService.currentUser()?.isPlatformAdmin"
   [saving]="saving"
   [serverError]="modalError"
   (closed)="closeMemberModal()"

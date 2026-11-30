@@ -6,8 +6,11 @@ import { HttpError } from '../utils/http-error';
 import { respondError } from '../utils/respond-error';
 
 const membershipInclude = {
-  user: { select: { id: true, fullName: true, waNumber: true, address: true } }
+  user: { select: { id: true, fullName: true, waNumber: true, address: true, isPlatformAdmin: true } }
 } as const;
+
+const isCoreLeaderPosition = (position: string): boolean =>
+  /^(ketua|pengurus utama|pengurus pertama)\b/i.test(position.trim());
 
 const findMembershipForOrg = (id: string, orgId: string) =>
   prisma.membership.findFirst({
@@ -160,6 +163,22 @@ export const updateMember = async (req: AuthRequest, res: Response): Promise<voi
       membership.role === 'ADMIN' &&
       membership.status === 'TERVERIFIKASI' &&
       role === 'ANGGOTA';
+
+    if (demotesAdmin && membership.user.isPlatformAdmin) {
+      res.status(403).json({
+        success: false,
+        message: 'Otoritas inti (Admin Platform) tidak dapat diturunkan menjadi anggota.'
+      });
+      return;
+    }
+
+    if (demotesAdmin && !req.user!.isPlatformAdmin && isCoreLeaderPosition(membership.position)) {
+      res.status(403).json({
+        success: false,
+        message: 'Pemegang otoritas inti organisasi tidak dapat diturunkan menjadi anggota.'
+      });
+      return;
+    }
 
     await prisma.$transaction(async (tx) => {
       await tx.membership.update({ where: { id, orgId }, data: { role, position } });

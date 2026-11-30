@@ -127,6 +127,7 @@ export interface StructureMemberEntry {
   role: Role;
   position: string;
   division?: string | null;
+  isPlatformAdmin?: boolean;
   joinedAt: string;
 }
 
@@ -148,6 +149,7 @@ export interface StructureMember {
   position: string;
   division: string | null;
   role: Role;
+  isPlatformAdmin?: boolean;
   joinedAt: string;
 }
 

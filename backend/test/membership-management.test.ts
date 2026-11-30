@@ -125,4 +125,52 @@ describe('BE-SKI-15: manajemen anggota', () => {
     expect(audit!.actorId).toBe(admin.user.id);
     expect(audit!.target).toBe(target.membership.id);
   });
+
+  it('admin platform (otoritas inti) tidak dapat diturunkan oleh pengurus lain maupun diri sendiri', async () => {
+    const coreAdmin = await createMember(orgA.id, {
+      waNumber: '081200000085',
+      fullName: 'Otoritas Inti',
+      role: 'ADMIN',
+      position: 'Ketua / Pengurus Utama',
+      isPlatformAdmin: true
+    });
+
+    const byOther = await update(coreAdmin.membership.id, admin.token, {
+      role: 'ANGGOTA',
+      position: 'Anggota'
+    });
+    expect(byOther.status).toBe(403);
+
+    const bySelf = await update(coreAdmin.membership.id, coreAdmin.token, {
+      role: 'ANGGOTA',
+      position: 'Anggota'
+    });
+    expect(bySelf.status).toBe(403);
+
+    const renamePos = await update(coreAdmin.membership.id, coreAdmin.token, {
+      role: 'ADMIN',
+      position: 'Ketua Yayasan'
+    });
+    expect(renamePos.status).toBe(200);
+    expect(renamePos.body.membership.role).toBe('ADMIN');
+    expect(renamePos.body.membership.position).toBe('Ketua Yayasan');
+  });
+
+  it('pengurus biasa tidak dapat menurunkan ketua / pengurus utama organisasi', async () => {
+    const ketua = await createMember(orgA.id, {
+      waNumber: '081200000086',
+      fullName: 'Ketua Organisasi',
+      role: 'ADMIN',
+      position: 'Ketua / Pengurus Pertama'
+    });
+
+    const res = await update(ketua.membership.id, admin.token, {
+      role: 'ANGGOTA',
+      position: 'Anggota'
+    });
+
+    expect(res.status).toBe(403);
+    const unchanged = await prisma.membership.findUnique({ where: { id: ketua.membership.id } });
+    expect(unchanged!.role).toBe('ADMIN');
+  });
 });
