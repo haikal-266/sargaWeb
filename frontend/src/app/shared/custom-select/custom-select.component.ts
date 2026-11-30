@@ -442,7 +442,7 @@ export class CustomSelectComponent implements ControlValueAccessor, OnDestroy {
     const rect = btn.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const minW = this.variant === 'inline' ? 220 : rect.width;
+    const minW = this.variant === 'inline' ? 260 : rect.width;
     const width = Math.min(Math.max(rect.width, minW), vw - 16);
     const left = Math.max(8, Math.min(rect.left, vw - width - 8));
     const spaceBelow = vh - rect.bottom;

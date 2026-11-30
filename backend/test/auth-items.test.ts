@@ -158,6 +158,22 @@ describe('Health, Auth (Invite PIC, Register, Login, Me, Password) & Items API',
         password: 'NewPassword123!'
       });
       expect(newLogin.status).toBe(200);
+
+      // Update identitas profil (nama, WA, alamat, dan dokumen opsional)
+      const profileRes = await request(app)
+        .put('/api/v1/auth/profile')
+        .set('Authorization', `Bearer ${newLogin.body.token}`)
+        .set('x-organization-id', org.id)
+        .field('fullName', 'Calon Uji Diperbarui')
+        .field('waNumber', '081288889999')
+        .field('address', 'Blok B2 No. 10')
+        .field('documentType', 'KTA');
+      expect(profileRes.status).toBe(200);
+      expect(profileRes.body.user.fullName).toBe('Calon Uji Diperbarui');
+      expect(profileRes.body.user.waNumber).toBe('081288889999');
+      expect(profileRes.body.user.address).toBe('Blok B2 No. 10');
+      expect(profileRes.body.user.memberships[0].address).toBe('Blok B2 No. 10');
+      expect(profileRes.body.user.memberships[0].documentType).toBe('KTA');
     });
 
     it('POST /api/v1/auth/register menolak organisasi nonaktif atau undangan kedaluwarsa', async () => {

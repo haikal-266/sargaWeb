@@ -1,32 +1,40 @@
-import { Component, ElementRef, ViewChild, inject } from '@angular/core';
-import { focusFirstInvalid } from '../../shared/utils/form-focus';
 import { CommonModule } from '@angular/common';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Component, ElementRef, HostListener, OnDestroy, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { environment } from '../../../environments/environment';
+import { Membership, WatermarkedDocumentOutput } from '../../core/models';
 import { AuthService } from '../../core/services/auth.service';
 import { MembershipService, resolveDocumentUrl } from '../../core/services/membership.service';
-import { Membership } from '../../core/models';
 import { AlertComponent } from '../../shared/alert/alert.component';
+import { IdWatermarkCanvasComponent } from '../../shared/components/id-watermark-canvas/id-watermark-canvas.component';
+import { CustomSelectComponent, SelectOption } from '../../shared/custom-select/custom-select.component';
 import { ToastService } from '../../shared/toast/toast.service';
+import { focusFirstInvalid } from '../../shared/utils/form-focus';
 
-/** FE-FLP-03: Profil Akun, Switcher Organisasi & Ganti Sandi (#/profil). */
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, AlertComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    RouterLink,
+    AlertComponent,
+    CustomSelectComponent,
+    IdWatermarkCanvasComponent
+  ],
   styleUrls: ['../../shared/styles/support-page.css'],
   styles: [`
-    dialog.doc-dialog { width: min(36rem, calc(100vw - 1.5rem)); max-height: 90dvh; padding: 0; border: 1px solid var(--color-rule); border-radius: var(--radius-card); color: var(--color-ink); box-shadow: var(--shadow-floating); overflow: hidden; }
-    dialog.doc-dialog[open] { display: flex; flex-direction: column; }
-    dialog.doc-dialog::backdrop { background: rgba(17, 17, 17, 0.55); }
     .doc-frame { background: var(--color-paper-2); border: 1px solid var(--color-rule); border-radius: 10px; padding: 0.5rem; max-height: 55dvh; overflow: auto; }
-    .doc-frame img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+    .doc-frame img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 6px; }
     .org-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
     .section-head h2 { font-size: 1.15rem; margin: 0 0 0.25rem; }
     .section-head p { margin: 0 0 0.75rem; font-size: 0.85rem; color: var(--color-muted); }
     .section-rule { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--color-rule); }
+    .doc-section-box { margin-top: 1.15rem; padding-top: 1rem; border-top: 1px solid var(--color-rule); }
+    .doc-section-title { font-size: 0.92rem; font-weight: 700; margin: 0 0 0.25rem; color: var(--color-ink); }
+    .doc-section-sub { font-size: 0.8rem; color: var(--color-muted); margin: 0 0 0.85rem; }
   `],
   template: `
     <div class="page">
@@ -36,7 +44,7 @@ import { ToastService } from '../../shared/toast/toast.service';
         <div>
           <span class="kicker">Akun</span>
           <h1 class="page-title">Profil dan keamanan akun</h1>
-          <p class="page-lede">Data keanggotaan dan kata sandi Anda.</p>
+          <p class="page-lede">Kelola identitas akun, dokumen verifikasi, keanggotaan, dan kata sandi Anda.</p>
         </div>
       </header>
 
@@ -49,12 +57,15 @@ import { ToastService } from '../../shared/toast/toast.service';
             <div class="person stack-gap">
               <span class="avatar" aria-hidden="true">{{ initials(me.fullName) }}</span>
               <div>
-                <h2 id="profile-title" class="person-name">{{ me.fullName }}</h2>
+                <h2 id="profile-title" class="person-name">
+                  {{ me.fullName }}
+                  <span *ngIf="me.isPlatformAdmin" class="badge badge-admin" style="margin-left:0.35rem">Admin Platform</span>
+                </h2>
                 <span class="person-sub">{{ me.waNumber }}</span>
               </div>
             </div>
             <dl class="profile-list">
-              <div class="profile-row"><dt>Alamat</dt><dd>{{ me.address || active()?.address || '—' }}</dd></div>
+              <div class="profile-row"><dt>Alamat / Unit</dt><dd>{{ me.address || active()?.address || 'Belum diisi' }}</dd></div>
               <div class="profile-row"><dt>Organisasi aktif</dt><dd>{{ active()?.organization?.name || '—' }}</dd></div>
               <div class="profile-row"><dt>Peran</dt><dd>{{ roleLabel(active()) }}</dd></div>
               <div class="profile-row"><dt>Jabatan</dt><dd>{{ active()?.position || '—' }}</dd></div>
@@ -62,11 +73,14 @@ import { ToastService } from '../../shared/toast/toast.service';
                 <dd><span class="badge" [ngClass]="statusClass(active()?.status)">{{ statusLabel(active()?.status) }}</span></dd>
               </div>
             </dl>
-            <div class="head-actions" style="margin-top:1rem">
-              <button type="button" class="btn btn-secondary btn-sm" (click)="openMyDocModal()" [disabled]="!active()">
-                Lihat dokumen pendaftaran saya
+            <div class="head-actions" style="margin-top:1.15rem">
+              <button type="button" class="btn btn-primary btn-sm" (click)="openEditModal()">
+                Ubah identitas
               </button>
-              <button type="button" class="btn btn-secondary btn-sm" (click)="logout()">Keluar dari akun</button>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="openMyDocModal()" [disabled]="!active()">
+                Dokumen saya
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="logout()">Keluar</button>
             </div>
           </section>
 
@@ -91,7 +105,9 @@ import { ToastService } from '../../shared/toast/toast.service';
                   [(ngModel)]="pwd.confirm" [class.invalid]="submitted && errors.confirm" />
                 <p class="field-error" *ngIf="submitted && errors.confirm">{{ errors.confirm }}</p>
               </div>
-              <button type="submit" class="btn btn-primary">Simpan kata sandi</button>
+              <button type="submit" class="btn btn-primary" [disabled]="savingPassword">
+                {{ savingPassword ? 'Menyimpan...' : 'Simpan kata sandi' }}
+              </button>
             </form>
           </section>
         </div>
@@ -136,32 +152,132 @@ import { ToastService } from '../../shared/toast/toast.service';
         </section>
       </ng-container>
 
-      <dialog #docDialog class="doc-dialog" aria-labelledby="profile-doc-title" (click)="onDialogClick($event)">
-        <div class="modal-head">
-          <h2 id="profile-doc-title">Dokumen pendaftaran saya</h2>
-          <button type="button" class="modal-close" aria-label="Tutup dialog" (click)="closeDoc()">✕</button>
+      <!-- Modal Dokumen Pendaftaran -->
+      <div *ngIf="docModalOpen" class="modal-backdrop" (click)="onBackdropClick($event, 'doc')">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="profile-doc-title">
+          <div class="modal-head">
+            <h2 id="profile-doc-title">Dokumen identitas saya</h2>
+            <button type="button" class="modal-close" aria-label="Tutup dialog" (click)="closeDoc()">✕</button>
+          </div>
+          <div class="modal-body">
+            <ng-container *ngIf="active() as m">
+              <p class="small muted" style="margin:0 0 .75rem">
+                Dokumen yang dilampirkan pada keanggotaan {{ m.organization?.name || 'organisasi aktif' }}.
+              </p>
+              <div class="doc-frame" *ngIf="docImageUrl(m) as imgUrl; else noDoc">
+                <img [src]="imgUrl" [alt]="'Dokumen pendaftaran ' + (user()?.fullName || '')" (error)="docImageFailed = true" />
+              </div>
+              <ng-template #noDoc>
+                <div class="empty-state">
+                  <p class="empty-title">Dokumen belum tersedia</p>
+                  <p class="empty-body" style="margin-bottom:0.85rem">
+                    Belum ada foto dokumen yang dilampirkan pada keanggotaan ini.
+                  </p>
+                  <button type="button" class="btn btn-primary btn-sm" (click)="switchToUploadDoc()">
+                    Unggah dokumen identitas
+                  </button>
+                </div>
+              </ng-template>
+              <p class="small" style="margin:.75rem 0 0;overflow-wrap:anywhere" *ngIf="m.documentType || m.documentName">
+                <strong>Jenis:</strong> {{ m.documentType || '—' }} · <strong>Berkas:</strong> {{ m.documentName || '—' }}
+              </p>
+            </ng-container>
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" (click)="closeDoc()">Tutup</button>
+            <button *ngIf="active() && docImageUrl(active()!)" type="button" class="btn btn-primary" (click)="switchToUploadDoc()">
+              Perbarui dokumen
+            </button>
+          </div>
         </div>
-        <div class="modal-body">
-          <ng-container *ngIf="active() as m">
-            <p class="small muted" style="margin:0 0 .75rem">Dokumen yang Anda lampirkan sebagai acuan verifikasi pengurus.</p>
-            <div class="doc-frame" *ngIf="docImageUrl(m) as imgUrl; else noDoc">
-              <img [src]="imgUrl" [alt]="'Dokumen pendaftaran ' + (user()?.fullName || '')" (error)="docImageFailed = true" />
+      </div>
+
+      <!-- Modal Ubah Identitas Akun -->
+      <div *ngIf="editModalOpen" class="modal-backdrop" (click)="onBackdropClick($event, 'edit')">
+        <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="edit-profile-title">
+          <div class="modal-head">
+            <h2 id="edit-profile-title">Ubah identitas akun</h2>
+            <button type="button" class="modal-close" aria-label="Tutup dialog" [disabled]="savingProfile" (click)="closeEditModal()">✕</button>
+          </div>
+
+          <form (ngSubmit)="submitProfile()" novalidate>
+            <div class="modal-body">
+              <app-alert *ngIf="profileError" kind="error" title="Gagal menyimpan identitas" [message]="profileError" style="display:block;margin-bottom:1rem" />
+
+              <div class="form-grid two">
+                <div class="field">
+                  <label for="edit-full-name">Nama lengkap</label>
+                  <input id="edit-full-name" name="fullName" type="text" class="form-input" autocomplete="name" required
+                    [(ngModel)]="profileForm.fullName" [class.is-invalid]="!!profileErrors.fullName"
+                    (ngModelChange)="profileErrors.fullName = ''; profileError = ''" />
+                  <p class="field-error" *ngIf="profileErrors.fullName">{{ profileErrors.fullName }}</p>
+                </div>
+
+                <div class="field">
+                  <label for="edit-wa-number">Nomor HP / WhatsApp</label>
+                  <input id="edit-wa-number" name="waNumber" type="tel" inputmode="tel" class="form-input" autocomplete="tel" required
+                    [(ngModel)]="profileForm.waNumber" [class.is-invalid]="!!profileErrors.waNumber"
+                    (ngModelChange)="profileErrors.waNumber = ''; profileError = ''" />
+                  <p class="field-error" *ngIf="profileErrors.waNumber">{{ profileErrors.waNumber }}</p>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="edit-address">Alamat / Divisi / Unit</label>
+                <input id="edit-address" name="address" type="text" class="form-input" autocomplete="street-address"
+                  placeholder="Contoh: Perum Graha Indah Blok C No. 12"
+                  [(ngModel)]="profileForm.address" />
+              </div>
+
+              <div *ngIf="active() as activeMem" class="doc-section-box">
+                <p class="doc-section-title">Dokumen identitas (opsional)</p>
+                <p class="doc-section-sub">
+                  Unggah atau perbarui foto KTP/KTA ber-watermark untuk keanggotaan di {{ activeMem.organization?.name || 'organisasi aktif' }}.
+                </p>
+
+                <div class="form-grid two">
+                  <div class="field">
+                    <label for="edit-doc-type">Jenis dokumen</label>
+                    <app-select
+                      id="edit-doc-type"
+                      name="documentType"
+                      [options]="docTypeOptions"
+                      [(ngModel)]="profileForm.documentType"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="edit-doc-note">Catatan dokumen (opsional)</label>
+                    <input id="edit-doc-note" name="documentNote" type="text" class="form-input"
+                      placeholder="Contoh: Kartu identitas pengurus"
+                      [(ngModel)]="profileForm.documentNote" />
+                  </div>
+                </div>
+
+                <app-id-watermark-canvas
+                  [organizationName]="activeMem.organization?.name || 'Organisasi SARGA'"
+                  [documentType]="profileForm.documentType"
+                  [picName]="user()?.fullName || 'Pengurus Organisasi'"
+                  [picContact]="activeMem.organization?.contact || user()?.waNumber || ''"
+                  [picPosition]="activeMem.position || 'Pengurus'"
+                  (processed)="onDocumentProcessed($event)"
+                  (documentCleared)="onDocumentCleared()"
+                />
+              </div>
             </div>
-            <ng-template #noDoc>
-              <div class="empty-state"><p class="empty-title">Dokumen belum tersedia</p>
-                <p class="empty-body">Belum ada foto dokumen yang dilampirkan pada keanggotaan ini.</p></div>
-            </ng-template>
-            <p class="small" style="margin:.75rem 0 0;overflow-wrap:anywhere" *ngIf="m.documentType || m.documentName">
-              <strong>Jenis:</strong> {{ m.documentType || '—' }} · <strong>Berkas:</strong> {{ m.documentName || '—' }}
-            </p>
-          </ng-container>
+
+            <div class="modal-actions">
+              <button type="button" class="btn btn-secondary" [disabled]="savingProfile" (click)="closeEditModal()">Batal</button>
+              <button type="submit" class="btn btn-primary" [disabled]="savingProfile">
+                {{ savingProfile ? 'Menyimpan...' : 'Simpan identitas' }}
+              </button>
+            </div>
+          </form>
         </div>
-        <div class="modal-actions"><button type="button" class="btn btn-secondary" (click)="closeDoc()">Tutup</button></div>
-      </dialog>
+      </div>
     </div>
   `
 })
-export class ProfileComponent {
+export class ProfileComponent implements OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly membershipService = inject(MembershipService);
   private readonly router = inject(Router);
@@ -171,21 +287,141 @@ export class ProfileComponent {
 
   readonly user = this.auth.currentUser;
   readonly active = this.auth.activeMembership;
-  docImageFailed = false;
+  readonly docTypeOptions: ReadonlyArray<SelectOption> = [
+    { value: 'KTP', label: 'KTP (Kartu Tanda Penduduk)' },
+    { value: 'KTA', label: 'KTA (Kartu Tanda Anggota)' },
+    { value: 'SIM / Lainnya', label: 'SIM / Dokumen Resmi Lainnya' }
+  ];
 
   pwd = { current: '', next: '', confirm: '' };
   submitted = false;
   savingPassword = false;
 
-  @ViewChild('docDialog') private docDialog?: ElementRef<HTMLDialogElement>;
+  docModalOpen = false;
+  docImageFailed = false;
 
-  /** Aturan validasi: sandi saat ini wajib, baru minimal 6 karakter, konfirmasi harus sama. */
+  editModalOpen = false;
+  savingProfile = false;
+  profileError = '';
+  profileForm = {
+    fullName: '',
+    waNumber: '',
+    address: '',
+    documentType: 'KTP',
+    documentName: '',
+    documentNote: ''
+  };
+  profileErrors = { fullName: '', waNumber: '' };
+  private preparedDoc: WatermarkedDocumentOutput | null = null;
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.editModalOpen && !this.savingProfile) {
+      this.closeEditModal();
+    } else if (this.docModalOpen) {
+      this.closeDoc();
+    }
+  }
+
+  ngOnDestroy(): void {
+    document.body.classList.remove('modal-open');
+  }
+
   get errors(): { current: string | null; next: string | null; confirm: string | null } {
     return {
       current: this.pwd.current ? null : 'Kata sandi saat ini wajib diisi.',
       next: this.pwd.next.length >= 6 ? null : 'Kata sandi baru minimal 6 karakter.',
       confirm: this.pwd.confirm && this.pwd.next === this.pwd.confirm ? null : 'Ulangi kata sandi baru dengan tepat.'
     };
+  }
+
+  openEditModal(): void {
+    const me = this.user();
+    const act = this.active();
+    this.profileError = '';
+    this.profileErrors = { fullName: '', waNumber: '' };
+    this.preparedDoc = null;
+    this.profileForm = {
+      fullName: me?.fullName || '',
+      waNumber: me?.waNumber || '',
+      address: me?.address || act?.address || '',
+      documentType: act?.documentType || 'KTP',
+      documentName: act?.documentName || '',
+      documentNote: act?.documentNote || ''
+    };
+    this.editModalOpen = true;
+    document.body.classList.add('modal-open');
+  }
+
+  closeEditModal(): void {
+    if (this.savingProfile) return;
+    this.editModalOpen = false;
+    this.preparedDoc = null;
+    document.body.classList.remove('modal-open');
+  }
+
+  switchToUploadDoc(): void {
+    this.closeDoc();
+    this.openEditModal();
+  }
+
+  onDocumentProcessed(doc: WatermarkedDocumentOutput): void {
+    this.preparedDoc = doc;
+    this.profileForm.documentType = doc.documentType;
+    this.profileForm.documentName = doc.fileName;
+  }
+
+  onDocumentCleared(): void {
+    this.preparedDoc = null;
+  }
+
+  submitProfile(): void {
+    if (this.savingProfile) return;
+    const fullName = this.profileForm.fullName.trim();
+    const waNumber = this.profileForm.waNumber.trim();
+    this.profileErrors = {
+      fullName: fullName.length >= 2 ? '' : 'Nama lengkap minimal 2 karakter.',
+      waNumber: waNumber.length >= 6 ? '' : 'Nomor WhatsApp minimal 6 karakter.'
+    };
+    if (this.profileErrors.fullName || this.profileErrors.waNumber) {
+      focusFirstInvalid(this.hostEl.nativeElement);
+      return;
+    }
+
+    this.savingProfile = true;
+    this.profileError = '';
+
+    this.auth.updateProfile({
+      fullName,
+      waNumber,
+      address: this.profileForm.address.trim(),
+      documentType: this.profileForm.documentType,
+      documentName: this.preparedDoc?.fileName || this.profileForm.documentName || undefined,
+      documentNote: this.profileForm.documentNote.trim(),
+      documentFile: this.preparedDoc?.file
+    }).subscribe({
+      next: (res) => {
+        this.savingProfile = false;
+        const activeMem = this.active();
+        if (this.preparedDoc && activeMem) {
+          this.membershipService.saveDocumentPreview(activeMem.id, {
+            documentType: this.profileForm.documentType,
+            documentName: this.preparedDoc.fileName,
+            documentUrl: activeMem.documentUrl || this.preparedDoc.dataUrl,
+            documentNote: this.profileForm.documentNote.trim() || undefined,
+            watermarkSummary: this.preparedDoc.watermarkSummary,
+            fingerprint: this.preparedDoc.fingerprint,
+            savedAt: new Date().toISOString()
+          });
+        }
+        this.closeEditModal();
+        this.toast.show(res.message || 'Identitas akun berhasil diperbarui.', 'success');
+      },
+      error: (err: HttpErrorResponse) => {
+        this.savingProfile = false;
+        this.profileError = err.error?.message || 'Gagal memperbarui identitas akun.';
+      }
+    });
   }
 
   submitPassword(): void {
@@ -250,18 +486,22 @@ export class ProfileComponent {
 
   openMyDocModal(): void {
     this.docImageFailed = false;
-    const dialog = this.docDialog?.nativeElement;
-    if (dialog && !dialog.open) dialog.showModal();
+    this.docModalOpen = true;
+    document.body.classList.add('modal-open');
   }
 
-  onDialogClick(event: MouseEvent): void {
-    if (event.target === this.docDialog?.nativeElement) {
+  onBackdropClick(event: MouseEvent, which: 'doc' | 'edit'): void {
+    if (event.target !== event.currentTarget) return;
+    if (which === 'doc') {
       this.closeDoc();
+    } else {
+      this.closeEditModal();
     }
   }
 
   closeDoc(): void {
-    this.docDialog?.nativeElement.close();
+    this.docModalOpen = false;
+    document.body.classList.remove('modal-open');
   }
 
   logout(): void {

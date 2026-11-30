@@ -6,10 +6,28 @@ import {
   AnnouncementListResponse,
   AnnouncementPayload,
   Announcement,
+  Membership,
   MembershipResponse,
+  Organization,
   StructureResponse,
   UpdateMembershipPayload
 } from '../models';
+
+export interface CreateOrganizationPayload {
+  name: string;
+  type: string;
+  address: string;
+  contact: string;
+  inviteCode?: string;
+  firstAdminPosition?: string;
+}
+
+export interface UpdateOrganizationPayload {
+  name?: string;
+  type?: string;
+  address?: string;
+  contact?: string;
+}
 
 @Injectable({
   providedIn: 'root'
@@ -42,5 +60,29 @@ export class OrganizationService {
   /** Khusus pengurus. Mengubah peran dan jabatan satu keanggotaan. */
   updateMembership(membershipId: string, payload: UpdateMembershipPayload): Observable<MembershipResponse> {
     return this.http.put<MembershipResponse>(`${environment.apiUrl}/memberships/${membershipId}`, payload);
+  }
+
+  /** Khusus pengurus. Mengubah profil organisasi aktif. */
+  updateOrganization(
+    orgId: string,
+    payload: UpdateOrganizationPayload
+  ): Observable<{ success: boolean; organization: Organization; message?: string }> {
+    return this.http.put<{ success: boolean; organization: Organization; message?: string }>(
+      `${this.apiUrl}/${orgId}`,
+      payload,
+      { headers: { 'x-organization-id': orgId } }
+    );
+  }
+
+  /** Khusus admin platform. Membuat komunitas atau organisasi baru. */
+  createPlatformOrganization(
+    payload: CreateOrganizationPayload
+  ): Observable<{ success: boolean; organization: Organization; membership: Membership; message?: string }> {
+    return this.http.post<{
+      success: boolean;
+      organization: Organization;
+      membership: Membership;
+      message?: string;
+    }>(`${environment.apiUrl}/platform/organizations`, payload);
   }
 }

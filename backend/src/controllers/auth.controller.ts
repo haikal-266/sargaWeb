@@ -171,6 +171,128 @@ export const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
   }
 };
 
+export const updateProfile = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const currentUser = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { memberships: true }
+    });
+    if (!currentUser) {
+      res.status(404).json({ success: false, message: 'Pengguna tidak ditemukan.' });
+      return;
+    }
+
+    const rawName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : currentUser.fullName;
+    const rawWa = typeof req.body?.waNumber === 'string' ? req.body.waNumber.trim() : currentUser.waNumber;
+    const rawAddress = typeof req.body?.address === 'string' ? req.body.address.trim() : currentUser.address;
+
+    if (rawName.length < 2 || rawName.length > 100) {
+      res.status(400).json({ success: false, message: 'Nama lengkap wajib diisi (2-100 karakter).' });
+      return;
+    }
+    if (rawWa.length < 6 || rawWa.length > 20) {
+      res.status(400).json({ success: false, message: 'Nomor WhatsApp wajib diisi (6-20 karakter).' });
+      return;
+    }
+
+    if (rawWa !== currentUser.waNumber) {
+      const taken = await prisma.user.findUnique({ where: { waNumber: rawWa } });
+      if (taken && taken.id !== userId) {
+        res.status(409).json({ success: false, message: 'Nomor WhatsApp sudah digunakan oleh akun lain.' });
+        return;
+      }
+    }
+
+    const activeOrgId =
+      req.membership?.orgId ||
+      currentUser.primaryOrgId ||
+      currentUser.memberships[0]?.orgId ||
+      null;
+
+    const uploadedDocUrl = await resolveUploadedDocumentUrl(
+      activeOrgId || 'profiles',
+      req.file,
+      req.body?.documentUrl
+    );
+    const hasDocUpdate =
+      !!uploadedDocUrl ||
+      typeof req.body?.documentType === 'string' ||
+      typeof req.body?.documentNote === 'string';
+
+    const updatedUser = await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          fullName: rawName,
+          waNumber: rawWa,
+          address: rawAddress
+        }
+      });
+
+      if (activeOrgId) {
+        const membership = currentUser.memberships.find((m) => m.orgId === activeOrgId);
+        if (membership) {
+          await tx.membership.update({
+            where: { id: membership.id },
+            data: {
+              address: rawAddress,
+              ...(hasDocUpdate
+                ? {
+                    ...(typeof req.body?.documentType === 'string' && req.body.documentType.trim()
+                      ? { documentType: req.body.documentType.trim() }
+                      : {}),
+                    ...(uploadedDocUrl ? { documentUrl: uploadedDocUrl } : {}),
+                    ...(typeof req.body?.documentName === 'string' && req.body.documentName.trim()
+                      ? { documentName: req.body.documentName.trim() }
+                      : req.file?.originalname
+                        ? { documentName: req.file.originalname }
+                        : {}),
+                    ...(typeof req.body?.documentNote === 'string'
+                      ? { documentNote: req.body.documentNote.trim() || null }
+                      : {})
+                  }
+                : {})
+            }
+          });
+        }
+      }
+
+      return tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          waNumber: true,
+          fullName: true,
+          address: true,
+          isPlatformAdmin: true,
+          memberships: {
+            include: { organization: true }
+          }
+        }
+      });
+    });
+
+    const secret = process.env.JWT_SECRET || 'sarga_jwt_secret_dev';
+    const token = jwt.sign({ id: userId, waNumber: rawWa }, secret, {
+      expiresIn: (process.env.JWT_EXPIRES_IN || '7d') as any
+    });
+
+    res.json({
+      success: true,
+      token,
+      user: updatedUser,
+      message: 'Identitas akun berhasil diperbarui.'
+    });
+  } catch (error: any) {
+    if (error instanceof HttpError) {
+      res.status(error.statusCode).json({ success: false, message: error.message });
+      return;
+    }
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 export const checkInviteCode = async (req: Request, res: Response): Promise<void> => {
   try {
     const { code } = req.params;

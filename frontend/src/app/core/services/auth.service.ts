@@ -24,6 +24,16 @@ export interface RegisterRequest {
   documentFile?: Blob | File;
 }
 
+export interface UpdateProfileRequest {
+  fullName: string;
+  waNumber: string;
+  address?: string;
+  documentType?: string;
+  documentName?: string;
+  documentNote?: string;
+  documentFile?: Blob | File;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -184,6 +194,50 @@ export class AuthService {
       memberships: replaced
     };
     this.setUser(updatedUser, updated.orgId);
+  }
+
+  addServerMembership(membership: Membership, switchToOrg = false): void {
+    const user = this.currentUser();
+    if (!user) return;
+    const existing = user.memberships || [];
+    const next = existing.some(m => m.orgId === membership.orgId)
+      ? existing.map(m => (m.orgId === membership.orgId ? membership : m))
+      : [...existing, membership];
+    const preferred = switchToOrg ? membership.orgId : this.activeMembership()?.orgId;
+    this.setUser({ ...user, memberships: next }, preferred);
+  }
+
+  updateOrganizationDetails(org: Organization): void {
+    const user = this.currentUser();
+    if (!user) return;
+    const next = (user.memberships || []).map(m =>
+      m.orgId === org.id ? { ...m, organization: { ...(m.organization || {}), ...org } } : m
+    );
+    this.setUser({ ...user, memberships: next }, this.activeMembership()?.orgId);
+  }
+
+  updateProfile(data: UpdateProfileRequest): Observable<AuthResponse> {
+    let payload: UpdateProfileRequest | FormData = data;
+    if (data.documentFile) {
+      const formData = new FormData();
+      formData.append('fullName', data.fullName);
+      formData.append('waNumber', data.waNumber);
+      if (data.address !== undefined) formData.append('address', data.address);
+      if (data.documentType) formData.append('documentType', data.documentType);
+      if (data.documentName) formData.append('documentName', data.documentName);
+      if (data.documentNote !== undefined) formData.append('documentNote', data.documentNote);
+      formData.append('document', data.documentFile, data.documentName || 'dokumen_identitas.jpg');
+      payload = formData;
+    }
+
+    return this.http.put<AuthResponse>(`${this.apiUrl}/profile`, payload).pipe(
+      tap(response => {
+        if (response.token) {
+          localStorage.setItem('sarga_token', response.token);
+        }
+        this.setUser(response.user, this.activeMembership()?.orgId);
+      })
+    );
   }
 
   updateActiveMembershipStatus(status: VerificationStatus, rejectionReason?: string | null): void {

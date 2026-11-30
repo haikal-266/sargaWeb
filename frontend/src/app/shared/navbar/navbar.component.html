@@ -15,7 +15,7 @@
 
       <div class="header-actions">
         <ng-container *ngIf="currentUser$ | async as user; else guestActions">
-          <div class="org-switch" *ngIf="user.memberships && user.memberships.length > 0">
+          <div class="org-switch" *ngIf="user.memberships && user.memberships.length > 1">
             <label class="sr-only" for="org-picker">Organisasi aktif</label>
             <app-select
               id="org-picker"
